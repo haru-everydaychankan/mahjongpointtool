@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>麻雀ポイント精算</title>
+<style>
+:root{
+  --bg:#f6f7f5; --panel:#ffffff; --ink:#1c2420; --sub:#5d6b64; --line:#d9dfdb;
+  --felt:#245c49; --felt-ink:#ffffff; --plus:#1b6b3a; --minus:#b3372d; --warn-bg:#fff3d6; --warn-ink:#6b4a00;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#141a17; --panel:#1d2521; --ink:#e8eee9; --sub:#9aaaa1; --line:#2f3b35;
+    --felt:#3d8f74; --felt-ink:#0d1511; --plus:#6fd39a; --minus:#ff8a7d; --warn-bg:#3a2f12; --warn-ink:#f2d48a; color-scheme:dark;}
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:"Hiragino Sans","Yu Gothic","Noto Sans JP",system-ui,sans-serif;line-height:1.6;padding:16px}
+main{max-width:720px;margin:0 auto}
+h1{font-size:1.35rem;margin:8px 0 16px}
+h2{font-size:1rem;margin:0 0 12px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:16px}
+.grid{display:grid;gap:10px}
+.settings{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
+label{display:block;font-size:.8rem;color:var(--sub)}
+input[type=number],input[type=text]{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px}
+input:focus-visible,button:focus-visible{outline:3px solid var(--felt);outline-offset:1px}
+.uma{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.row{display:grid;grid-template-columns:1.2fr 1fr;gap:8px;margin-bottom:8px}
+.check{display:flex;gap:8px;align-items:center;font-size:.9rem;color:var(--ink);margin-top:12px}
+button{font:inherit;cursor:pointer;border-radius:6px;padding:10px 16px;border:1px solid var(--felt);background:var(--felt);color:var(--felt-ink)}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.note{font-size:.85rem;color:var(--sub);margin:8px 0 0}
+.warn{background:var(--warn-bg);color:var(--warn-ink);border-radius:6px;padding:10px 12px;margin:8px 0;font-size:.9rem}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:520px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+th{font-size:.78rem;color:var(--sub);font-weight:600}
+.pos{color:var(--plus);font-weight:700}
+.neg{color:var(--minus);font-weight:700}
+.big{font-size:1.05rem}
+
+/* PC・タブレット：ルールと入力を2列に並べる */
+@media (min-width:860px){
+  main{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+  h1,#result{grid-column:1/-1}
+  section{margin-bottom:0}
+}
+/* スマホ：結果の表を順位ごとのカード表示にする */
+@media (max-width:600px){
+  body{padding:12px}
+  section{padding:14px}
+  .tablewrap{overflow:visible}
+  table,tbody,tr,td{display:block;min-width:0;width:100%}
+  thead{display:none}
+  tr{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin-bottom:10px}
+  td{display:flex;justify-content:space-between;align-items:baseline;border:0;padding:4px 0;white-space:normal}
+  td::before{content:attr(data-label);color:var(--sub);font-size:.8rem;font-weight:400}
+  .actions button{flex:1}
+  button{padding:12px 16px}
+}
+</style>
+</head>
+<body>
+<main>
+<h1>麻雀ポイント精算</h1>
+
+<section>
+  <h2>ルール</h2>
+  <div class="grid settings">
+    <div><label for="start">持ち点</label><input id="start" type="number" value="25000" step="1000"></div>
+    <div><label for="ret">返し点</label><input id="ret" type="number" value="30000" step="1000"></div>
+    <div><label for="stake">一人の先払い（ポイント）</label><input id="stake" type="number" value="250" step="10"></div>
+    <div><label for="rate">1pt = 何ポイント</label><input id="rate" type="number" value="4" step="1" min="1"></div>
+  </div>
+  <label style="margin-top:12px">ウマ（pt）</label>
+  <div class="uma">
+    <input id="u1" type="number" value="20" aria-label="1位のウマ">
+    <input id="u2" type="number" value="10" aria-label="2位のウマ">
+    <input id="u3" type="number" value="-10" aria-label="3位のウマ">
+    <input id="u4" type="number" value="-20" aria-label="4位のウマ">
+  </div>
+  <label class="check"><input id="oka" type="checkbox" checked> オカあり（返し点−持ち点の差をトップが取る）</label>
+</section>
+
+<section>
+  <h2>最終持ち点（起家から順に入力）</h2>
+  <div id="players"></div>
+  <p class="note">同点のときは、入力欄の上にいる人（起家に近い人）を上位にします。</p>
+  <div class="actions">
+    <button id="calc">計算する</button>
+    <button id="reset" class="ghost">入力をクリア</button>
+  </div>
+</section>
+
+<section id="result" hidden>
+  <h2>結果</h2>
+  <div id="warns"></div>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>順位</th><th>名前</th><th>最終持ち点</th><th>素点</th><th>ウマ・オカ</th><th>合計pt</th><th>損益</th><th>受け取り</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <p class="note" id="summary"></p>
+</section>
+</main>
+
+<script>
+(function(){
+  var names=["A","B","C","D"];
+  var box=document.getElementById("players");
+  for(var i=0;i<4;i++){
+    var d=document.createElement("div");d.className="row";
+    d.innerHTML='<input type="text" id="n'+i+'" value="'+names[i]+'" aria-label="'+(i+1)+'人目の名前">'+
+                '<input type="number" id="s'+i+'" step="100" placeholder="最終持ち点" aria-label="'+(i+1)+'人目の最終持ち点">';
+    box.appendChild(d);
+  }
+  var $=function(id){return document.getElementById(id)};
+  var num=function(id){var v=parseFloat($(id).value);return isNaN(v)?0:v};
+
+  // 五捨六入（絶対値で判定。.5は0に近い側へ）
+  function gosha(points){
+    var h=Math.round(points/100); // 100点単位の整数
+    var sign=h<0?-1:1, a=Math.abs(h);
+    var q=Math.floor(a/10), r=a%10;
+    if(r>=6) q++;
+    return sign*q;
+  }
+  function fmt(n){return (n>0?"+":"")+n}
+  function cls(n){return n>0?"pos":(n<0?"neg":"")}
+
+  function calc(){
+    var start=num("start"), ret=num("ret"), stake=num("stake"), rate=num("rate")||1;
+    var uma=[num("u1"),num("u2"),num("u3"),num("u4")];
+    var oka=$("oka").checked ? (ret-start)*4/1000 : 0;
+    var ps=[];
+    for(var i=0;i<4;i++){
+      var raw=$("s"+i).value;
+      if(raw===""){ alert("4人分の最終持ち点を入力してください。"); return; }
+      ps.push({i:i,name:$("n"+i).value||("P"+(i+1)),score:parseFloat(raw)});
+    }
+    var warns=[];
+    var sum=ps.reduce(function(a,p){return a+p.score},0);
+    if(sum!==start*4) warns.push("持ち点の合計が "+sum.toLocaleString()+" 点です（本来は "+(start*4).toLocaleString()+" 点）。入力を確認してください。");
+
+    var sorted=ps.slice().sort(function(a,b){return b.score-a.score||a.i-b.i});
+    sorted.forEach(function(p,k){
+      p.rank=k+1;
+      p.base=gosha(p.score-ret);
+      p.bonus=uma[k]+(k===0?oka:0);
+      p.total=p.base+p.bonus;
+    });
+    // 端数のズレはトップで調整して合計を0にする
+    var others=sorted.slice(1).reduce(function(a,p){return a+p.total},0);
+    var topTotal=-others;
+    var diff=topTotal-sorted[0].total;
+    sorted[0].total=topTotal;
+    if(diff!==0) sorted[0].bonus+=diff;
+
+    var shortage=false;
+    var rows=$("rows");rows.innerHTML="";
+    sorted.forEach(function(p){
+      p.gain=p.total*rate;
+      p.receive=stake+p.gain;
+      if(p.receive<0) shortage=true;
+      var tr=document.createElement("tr");
+      tr.innerHTML=
+        '<td data-label="順位">'+p.rank+"位</td>"+
+        '<td data-label="名前">'+esc(p.name)+"</td>"+
+        '<td data-label="最終持ち点">'+p.score.toLocaleString()+"</td>"+
+        '<td data-label="素点">'+fmt(p.base)+"</td>"+
+        '<td data-label="ウマ・オカ">'+fmt(p.bonus)+"</td>"+
+        '<td data-label="合計pt" class="'+cls(p.total)+'">'+fmt(p.total)+"</td>"+
+        '<td data-label="損益" class="'+cls(p.gain)+'">'+fmt(p.gain)+"</td>"+
+        '<td data-label="受け取り" class="big '+(p.receive<0?"neg":"")+'">'+p.receive.toLocaleString()+"</td>";
+      rows.appendChild(tr);
+    });
+    if(shortage) warns.push("先払い額を超える負けが出ています。受け取りがマイナスの人は、不足分を追加で支払うか、「損失は先払い額まで」と決めておいた処理にしてください。");
+    var pool=stake*4;
+    var recvSum=sorted.reduce(function(a,p){return a+p.receive},0);
+    $("summary").textContent="場のポイント "+pool.toLocaleString()+" ／ 受け取り合計 "+recvSum.toLocaleString()+"（1pt = "+rate+"ポイント、素点は五捨六入）";
+    $("warns").innerHTML=warns.map(function(w){return '<div class="warn">'+esc(w)+"</div>"}).join("");
+    $("result").hidden=false;
+    $("result").scrollIntoView({behavior:"smooth",block:"nearest"});
+  }
+  function esc(s){return String(s).replace(/[&<>"']/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]})}
+
+  $("calc").addEventListener("click",calc);
+  $("reset").addEventListener("click",function(){
+    for(var i=0;i<4;i++) $("s"+i).value="";
+    $("result").hidden=true;
+  });
+})();
+</script>
+</body>
+</html>
